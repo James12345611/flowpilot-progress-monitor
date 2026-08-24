@@ -238,6 +238,13 @@ class NodeUpdate(BaseModel):
     position_y: Optional[int] = None
 
 
+class BulkNodeStatusUpdate(BaseModel):
+    status: str = Field(pattern="^(done|active|pending|blocked)$")
+    progress: Optional[int] = Field(default=None, ge=0, le=100)
+    note: str = ""
+    changed_by: str = Field(default="批量操作", max_length=80)
+
+
 class NodeRead(NodeBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -547,19 +554,20 @@ class ProjectUpdate(BaseModel):
 
 def template_nodes() -> list[tuple]:
     return [
-        ("seed", "种子数据结构\n确认", "输入准备", "林晓", "待设置", "pending", 0, "确认种子数据字段、格式和抽样规则。", "数据准备", 40, 170),
-        ("prompt", "语料泛化 Prompt\n设计", "Prompt 工程", "待分配", "待设置", "pending", 0, "设计目标语种的本土化泛化 prompt。", "Prompt", 290, 170),
-        ("single", "单点测试集\n验证与调优", "人工测试", "待分配", "待设置", "pending", 0, "通过网页端大模型交互验证并微调 prompt。", "Prompt", 540, 170),
-        ("batch", "小批量 JSONL\n拼接与送跑", "送跑准备", "待分配", "待设置", "pending", 0, "拼接指定 batch_size 的小批量数据并提交送跑。", "送跑", 790, 170),
-        ("review", "专家质检\n3000 / 200 抽样", "质量门禁", "产品经理", "待设置", "pending", 0, "解析送跑结果并抽样 3000 条和 200 条进行专家质检。", "质检", 1040, 170),
-        ("adjust", "依据问题微调\n生产 Prompt", "迭代回路", "待分配", "待设置", "pending", 0, "质检未通过时回到该节点修正生产 prompt。", "Prompt", 790, 390),
-        ("fullrun", "全量种子数据\n送跑", "全量生产", "待分配", "待设置", "pending", 0, "质检通过后拼接全量种子数据并提交生产送跑。", "送跑", 1290, 170),
-        ("clean", "结果解析与\n交付清洗", "交付准备", "待分配", "待设置", "pending", 0, "解析全量结果并完成最终交付清洗。", "交付", 1540, 170),
+        ("seed", "种子数据结构\n确认", "输入准备", "林晓", "待设置", "pending", 0, "确认种子数据字段、格式和抽样规则。", "数据准备", 20, 40),
+        ("prompt", "语料泛化 Prompt\n设计", "Prompt 工程", "待分配", "待设置", "pending", 0, "设计目标语种的本土化泛化 prompt。", "Prompt", 260, 40),
+        ("single", "单点测试集\n验证与调优", "人工测试", "待分配", "待设置", "pending", 0, "通过网页端大模型交互验证并微调 prompt。", "Prompt", 500, 40),
+        ("batch", "小批量 JSONL\n拼接与送跑", "送跑准备", "待分配", "待设置", "pending", 0, "拼接指定 batch_size 的小批量数据并提交送跑。", "送跑", 20, 220),
+        ("review", "专家质检", "质量门禁", "产品经理", "待设置", "pending", 0, "对小批量送跑结果进行质量审核；审核通过后进入全量数据生产，不通过时进入 Prompt 迭代。", "质检", 260, 220),
+        ("adjust", "依据问题微调\n生产 Prompt", "迭代回路", "待分配", "待设置", "pending", 0, "质检未通过时回到该节点修正生产 prompt。", "Prompt", 500, 220),
+        ("fullrun", "全量种子数据\n送跑", "全量生产", "待分配", "待设置", "pending", 0, "质检通过后拼接全量种子数据并提交生产送跑。", "送跑", 260, 400),
+        ("clean", "结果解析与\n交付清洗", "交付准备", "待分配", "待设置", "pending", 0, "解析全量结果并完成格式、质量和重复项清洗，完成后进入最终质量审核。", "交付", 500, 400),
+        ("final_review", "最终质量审核", "最终质检", "产品经理", "待设置", "pending", 0, "对清洗后的全量结果进行最终质量审核；审核通过后项目形成完整数据闭环。", "质检", 740, 400),
     ]
 
 
 def template_edges() -> list[tuple]:
-    return [("e1", "seed", "prompt", None, "default"), ("e2", "prompt", "single", None, "default"), ("e3", "single", "batch", None, "default"), ("e4", "batch", "review", None, "default"), ("e5", "review", "fullrun", "通过", "success"), ("e6", "review", "adjust", "不通过", "failure"), ("e7", "adjust", "prompt", None, "failure"), ("e8", "fullrun", "clean", None, "default")]
+    return [("e1", "seed", "prompt", None, "default"), ("e2", "prompt", "single", None, "default"), ("e3", "single", "batch", None, "default"), ("e4", "batch", "review", None, "default"), ("e5", "review", "fullrun", "通过", "success"), ("e6", "review", "adjust", "不通过", "failure"), ("e7", "adjust", "prompt", None, "failure"), ("e8", "fullrun", "clean", None, "default"), ("e9", "clean", "final_review", None, "default"), ("e10", "final_review", "clean", "不通过", "failure")]
 
 
 class HistoryRead(BaseModel):
@@ -816,23 +824,77 @@ def seed_database(db: Session) -> None:
     project = Project(id="demo", name="车控智能体 · 类型1 · 英语", description="中文种子语料本土化翻译与泛化，交付下游 TTS 音频合成训练数据", owner="范思源")
     db.add(project)
     seed_nodes = [
-        ("seed", "种子数据结构\n确认", "输入准备", "林晓", "06/12", "done", 100, "完成 11 语种种子数据字段、格式和抽样规则确认。", "数据准备", 40, 170),
-        ("prompt", "语料泛化 Prompt\n设计", "Prompt 工程", "周宁", "06/14", "done", 100, "已完成首版 prompt，包含输入输出结构和本土化约束。", "Prompt", 290, 170),
-        ("single", "单点测试集\n验证与调优", "人工测试", "周宁", "06/17", "done", 100, "网页端单点交互验证完成，prompt 已完成 2 轮微调。", "Prompt", 540, 170),
-        ("batch", "小批量 JSONL\n拼接与送跑", "送跑准备", "陈放", "06/19", "active", 68, "正在拼接指定 batch_size 的 query，预计今日提交送跑。", "送跑", 790, 170),
-        ("review", "专家质检\n3000 / 200 抽样", "质量门禁", "产品经理", "06/24", "pending", 0, "等待送跑结果解析后，随机抽样 3000 条和 200 条进入质检。", "质检", 1040, 170),
-        ("adjust", "依据问题微调\n生产 Prompt", "迭代回路", "周宁", "06/26", "pending", 0, "专家质检未通过时回到此节点，完成问题归因和 prompt 微调。", "Prompt", 790, 390),
-        ("fullrun", "全量种子数据\n送跑", "全量生产", "陈放", "06/30", "pending", 0, "质检通过后，拼接全量种子数据并提交生产送跑。", "送跑", 1290, 170),
-        ("clean", "结果解析与\n交付清洗", "交付准备", "林晓", "07/04", "pending", 0, "全量结果解析为可交付数据集，完成格式、质量和重复项清洗。", "交付", 1540, 170),
+        ("seed", "种子数据结构\n确认", "输入准备", "林晓", "06/12", "done", 100, "完成 11 语种种子数据字段、格式和抽样规则确认。", "数据准备", 20, 40),
+        ("prompt", "语料泛化 Prompt\n设计", "Prompt 工程", "周宁", "06/14", "done", 100, "已完成首版 prompt，包含输入输出结构和本土化约束。", "Prompt", 260, 40),
+        ("single", "单点测试集\n验证与调优", "人工测试", "周宁", "06/17", "done", 100, "网页端单点交互验证完成，prompt 已完成 2 轮微调。", "Prompt", 500, 40),
+        ("batch", "小批量 JSONL\n拼接与送跑", "送跑准备", "陈放", "06/19", "active", 68, "正在拼接指定 batch_size 的 query，预计今日提交送跑。", "送跑", 20, 220),
+        ("review", "专家质检", "质量门禁", "产品经理", "06/24", "pending", 0, "对小批量送跑结果进行质量审核；审核通过后进入全量数据生产，不通过时进入 Prompt 迭代。", "质检", 260, 220),
+        ("adjust", "依据问题微调\n生产 Prompt", "迭代回路", "周宁", "06/26", "pending", 0, "专家质检未通过时回到此节点，完成问题归因和 prompt 微调。", "Prompt", 500, 220),
+        ("fullrun", "全量种子数据\n送跑", "全量生产", "陈放", "06/30", "pending", 0, "质检通过后，拼接全量种子数据并提交生产送跑。", "送跑", 260, 400),
+        ("clean", "结果解析与\n交付清洗", "交付准备", "林晓", "07/04", "pending", 0, "解析全量结果并完成格式、质量和重复项清洗，完成后进入最终质量审核。", "交付", 500, 400),
+        ("final_review", "最终质量审核", "最终质检", "产品经理", "待设置", "pending", 0, "对清洗后的全量结果进行最终质量审核；审核通过后项目形成完整数据闭环。", "质检", 740, 400),
     ]
     for item in seed_nodes:
         db.add(WorkflowNode(id=item[0], project_id="demo", title=item[1], kind=item[2], owner=item[3], due=item[4], status=item[5], progress=item[6], note=item[7], tag=item[8], position_x=item[9], position_y=item[10]))
     seed_edges = [
         ("e1", "seed", "prompt", None, "default"), ("e2", "prompt", "single", None, "default"), ("e3", "single", "batch", None, "default"), ("e4", "batch", "review", None, "default"),
-        ("e5", "review", "fullrun", "通过", "success"), ("e6", "review", "adjust", "不通过", "failure"), ("e7", "adjust", "prompt", None, "failure"), ("e8", "fullrun", "clean", None, "default"),
+        ("e5", "review", "fullrun", "通过", "success"), ("e6", "review", "adjust", "不通过", "failure"), ("e7", "adjust", "prompt", None, "failure"), ("e8", "fullrun", "clean", None, "default"), ("e9", "clean", "final_review", None, "default"), ("e10", "final_review", "clean", "不通过", "failure"),
     ]
     for item in seed_edges:
         db.add(WorkflowEdge(id=item[0], project_id="demo", source=item[1], target=item[2], label=item[3], variant=item[4]))
+    db.commit()
+
+
+def ensure_demo_standard_flow(db: Session) -> None:
+    """Bring the persisted demo project up to the current standard flow shape."""
+    project = db.get(Project, "demo")
+    if project is None:
+        return
+    demo_positions = {
+        "seed": (20, 40), "prompt": (260, 40), "single": (500, 40),
+        "batch": (20, 220), "review": (260, 220), "adjust": (500, 220),
+        "fullrun": (260, 400), "clean": (500, 400), "final_review": (740, 400),
+    }
+    old_demo_positions = {
+        "seed": (40, 170), "prompt": (290, 170), "single": (540, 170),
+        "batch": (790, 170), "review": (1040, 170), "adjust": (790, 390),
+        "fullrun": (1290, 170), "clean": (1540, 170), "final_review": (1790, 170),
+    }
+    needs_relayout = any(
+        (node := db.get(WorkflowNode, node_id)) is not None
+        and node.project_id == project.id
+        and (node.position_x, node.position_y) == position
+        for node_id, position in old_demo_positions.items()
+    )
+    if needs_relayout:
+        for node_id, (position_x, position_y) in demo_positions.items():
+            node = db.get(WorkflowNode, node_id)
+            if node is not None and node.project_id == project.id:
+                node.position_x = position_x
+                node.position_y = position_y
+    review = db.get(WorkflowNode, "review")
+    if review is not None and review.project_id == project.id:
+        review.title = "专家质检"
+        review.kind = "质量门禁"
+        review.note = "对小批量送跑结果进行质量审核；审核通过后进入全量数据生产，不通过时进入 Prompt 迭代。"
+        review.tag = "质检"
+    clean = db.get(WorkflowNode, "clean")
+    if clean is not None and clean.project_id == project.id:
+        clean.note = "解析全量结果并完成格式、质量和重复项清洗，完成后进入最终质量审核。"
+    final_review = db.get(WorkflowNode, "final_review")
+    if final_review is None:
+        final_review = WorkflowNode(
+            id="final_review", project_id=project.id, title="最终质量审核", kind="最终质检",
+            owner="产品经理", due="待设置", status="pending", progress=0,
+            note="对清洗后的全量结果进行最终质量审核；审核通过后项目形成完整数据闭环。",
+            tag="质检", position_x=980, position_y=490,
+        )
+        db.add(final_review)
+        db.add(NodeStatusHistory(id=str(uuid4()), node_id=final_review.id, old_status=None, new_status=final_review.status, progress=0, note=final_review.note, changed_by="系统升级"))
+    if clean is not None and db.scalar(select(WorkflowEdge).where(WorkflowEdge.project_id == project.id, WorkflowEdge.source == "clean", WorkflowEdge.target == "final_review")) is None:
+        db.add(WorkflowEdge(id="e9", project_id=project.id, source="clean", target="final_review", variant="default"))
+    if db.scalar(select(WorkflowEdge).where(WorkflowEdge.project_id == project.id, WorkflowEdge.source == "final_review", WorkflowEdge.target == "clean")) is None:
+        db.add(WorkflowEdge(id="e10", project_id=project.id, source="final_review", target="clean", label="不通过", variant="failure"))
     db.commit()
 
 
@@ -936,6 +998,7 @@ def startup() -> None:
     ensure_schema_compatibility()
     with SessionLocal() as db:
         seed_database(db)
+        ensure_demo_standard_flow(db)
         seed_team_members(db)
         sync_project_node_owners(db)
         seed_tasks(db)
@@ -1596,6 +1659,36 @@ def create_node_from_library(project_id: str, item_id: str, db: Session = Depend
     db.commit()
     db.refresh(node)
     return node_payload(node)
+
+
+@app.post("/api/v1/projects/{project_id}/nodes/bulk-status", response_model=ProjectRead)
+def bulk_update_node_status(project_id: str, payload: BulkNodeStatusUpdate, db: Session = Depends(get_db)) -> ProjectRead:
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="项目不存在")
+    nodes = db.scalars(select(WorkflowNode).where(WorkflowNode.project_id == project_id).order_by(WorkflowNode.created_at)).all()
+    if not nodes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="项目暂无节点，无法批量更新")
+    progress = 100 if payload.status == "done" else payload.progress
+    status_labels = {"done": "已完成", "active": "进行中", "pending": "未开始", "blocked": "阻塞"}
+    changed_note = payload.note.strip() or f"批量标记为{status_labels[payload.status]}"
+    for node in nodes:
+        old_status = node.status
+        old_progress = node.progress
+        node.status = payload.status
+        if progress is not None:
+            node.progress = progress
+        if payload.status == "done":
+            node.progress = 100
+        node.updated_at = datetime.utcnow()
+        if old_status != node.status or old_progress != node.progress or payload.note.strip():
+            db.add(NodeStatusHistory(
+                id=str(uuid4()), node_id=node.id, old_status=old_status,
+                new_status=node.status, progress=node.progress,
+                note=changed_note, changed_by=payload.changed_by.strip() or "批量操作",
+            ))
+    db.commit()
+    return project_read(db, project)
 
 
 @app.post("/api/v1/projects/{project_id}/edges", response_model=EdgeRead, status_code=status.HTTP_201_CREATED)

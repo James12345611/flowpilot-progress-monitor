@@ -3,7 +3,6 @@ import {
   ReactFlow,
   Background,
   Controls,
-  MiniMap,
   Handle,
   Position,
   addEdge,
@@ -21,6 +20,7 @@ import {
   Bell,
   ClipboardCheck,
   CheckCircle2,
+  CheckCheck,
   CalendarDays,
   Check,
   ChevronDown,
@@ -223,7 +223,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "seed",
     type: "step",
-    position: { x: 40, y: 170 },
+    position: { x: 20, y: 40 },
     data: {
       title: "种子数据结构\n确认",
       kind: "输入准备",
@@ -238,7 +238,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "prompt",
     type: "step",
-    position: { x: 290, y: 170 },
+    position: { x: 260, y: 40 },
     data: {
       title: "语料泛化 Prompt\n设计",
       kind: "Prompt 工程",
@@ -253,7 +253,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "single",
     type: "step",
-    position: { x: 540, y: 170 },
+    position: { x: 500, y: 40 },
     data: {
       title: "单点测试集\n验证与调优",
       kind: "人工测试",
@@ -268,7 +268,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "batch",
     type: "step",
-    position: { x: 790, y: 170 },
+    position: { x: 20, y: 220 },
     data: {
       title: "小批量 JSONL\n拼接与送跑",
       kind: "送跑准备",
@@ -283,22 +283,22 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "review",
     type: "step",
-    position: { x: 1040, y: 170 },
+    position: { x: 260, y: 220 },
     data: {
-      title: "专家质检\n3000 / 200 抽样",
+      title: "专家质检",
       kind: "质量门禁",
       owner: "产品经理",
       due: "06/24",
       status: "pending",
       progress: 0,
-      note: "等待送跑结果解析后，随机抽样 3000 条和 200 条进入质检。",
+      note: "对小批量送跑结果进行质量审核；审核通过后进入全量数据生产，不通过时进入 Prompt 迭代。",
       tag: "质检",
     },
   },
   {
     id: "adjust",
     type: "step",
-    position: { x: 790, y: 390 },
+    position: { x: 500, y: 220 },
     data: {
       title: "依据问题微调\n生产 Prompt",
       kind: "迭代回路",
@@ -313,7 +313,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "fullrun",
     type: "step",
-    position: { x: 1290, y: 170 },
+    position: { x: 260, y: 400 },
     data: {
       title: "全量种子数据\n送跑",
       kind: "全量生产",
@@ -328,7 +328,7 @@ const initialNodes: Node<StepData>[] = [
   {
     id: "clean",
     type: "step",
-    position: { x: 1540, y: 170 },
+    position: { x: 500, y: 400 },
     data: {
       title: "结果解析与\n交付清洗",
       kind: "交付准备",
@@ -336,8 +336,23 @@ const initialNodes: Node<StepData>[] = [
       due: "07/04",
       status: "pending",
       progress: 0,
-      note: "全量结果解析为可交付数据集，完成格式、质量和重复项清洗。",
+      note: "解析全量结果并完成格式、质量和重复项清洗，完成后进入最终质量审核。",
       tag: "交付",
+    },
+  },
+  {
+    id: "final_review",
+    type: "step",
+    position: { x: 740, y: 400 },
+    data: {
+      title: "最终质量审核",
+      kind: "最终质检",
+      owner: "范思源",
+      due: "待设置",
+      status: "pending",
+      progress: 0,
+      note: "对清洗后的全量结果进行最终质量审核；审核通过后项目形成完整数据闭环。",
+      tag: "质检",
     },
   },
 ];
@@ -371,6 +386,16 @@ const initialEdges: Edge[] = [
     style: { stroke: "#d35d46" },
   },
   { id: "e8", source: "fullrun", target: "clean", type: "smoothstep" },
+  { id: "e9", source: "clean", target: "final_review", type: "smoothstep" },
+  {
+    id: "e10",
+    source: "final_review",
+    target: "clean",
+    type: "smoothstep",
+    label: "不通过",
+    labelStyle: { fill: "#d35d46", fontWeight: 700 },
+    style: { stroke: "#d35d46" },
+  },
 ];
 
 function apiNodeToFlowNode(items: ApiNode[]): Node<StepData>[] {
@@ -399,7 +424,15 @@ function templateNodesToFlowNodes(items: ApiNode[]): Node<StepData>[] {
   }));
 }
 function templateEdgesToFlowEdges(items: ApiProject["edges"]): Edge[] {
-  return items.map((item) => ({ id: item.id, source: item.source, target: item.target, type: "smoothstep", label: item.label ?? undefined }));
+  return items.map((item) => ({
+    id: item.id,
+    source: item.source,
+    target: item.target,
+    type: "smoothstep",
+    label: item.label ?? undefined,
+    sourceHandle: item.id === "e10" ? "failure-source" : undefined,
+    targetHandle: item.id === "e10" ? "failure-target" : undefined,
+  }));
 }
 function flowNodesToTemplateNodes(items: Node<StepData>[]): ApiNode[] {
   return items.map((item) => ({
@@ -418,6 +451,8 @@ function apiEdgeToFlowEdge(items: ApiProject["edges"]): Edge[] {
     target: item.target,
     type: "smoothstep",
     label: item.label ?? undefined,
+    sourceHandle: item.id === "e10" ? "failure-source" : undefined,
+    targetHandle: item.id === "e10" ? "failure-target" : undefined,
     labelStyle:
       item.variant === "success"
         ? { fill: "#16856a", fontWeight: 700 }
@@ -429,9 +464,11 @@ function apiEdgeToFlowEdge(items: ApiProject["edges"]): Edge[] {
 }
 function StepNode({ data, selected }: NodeProps<Node<StepData>>) {
   const meta = statusMeta[data.status];
+  const supportsFinalReviewLoop = data.kind === "最终质检" || data.kind === "交付准备";
   return (
     <div className={`step-node ${data.status} ${selected ? "selected" : ""}`}>
       <Handle type="target" position={Position.Left} />
+      {supportsFinalReviewLoop && <Handle type="target" position={Position.Bottom} id="failure-target" style={{ left: "28%" }} />}
       <div className="node-topline">
         <span className="node-kind">{data.kind}</span>
         <span className="node-menu">
@@ -449,6 +486,7 @@ function StepNode({ data, selected }: NodeProps<Node<StepData>>) {
         <span className="node-progress">{data.progress}%</span>
       </div>
       <Handle type="source" position={Position.Right} />
+      {supportsFinalReviewLoop && <Handle type="source" position={Position.Bottom} id="failure-source" style={{ left: "72%" }} />}
     </div>
   );
 }
@@ -812,6 +850,30 @@ function App() {
       showToast("标准语料生产链路已创建");
     } catch (error) {
       showToast(error instanceof Error ? error.message : "模板应用失败");
+    }
+  };
+  const markAllNodesComplete = async () => {
+    if (!nodes.length) {
+      showToast("当前项目暂无节点");
+      return;
+    }
+    if (!window.confirm(`确定将项目“${currentProjectMeta.name}”的 ${nodes.length} 个节点全部标记为已完成吗？进度会统一设置为 100%。`)) return;
+    try {
+      const response = await fetch(`${API_BASE}/projects/${currentProjectId}/nodes/bulk-status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "done", progress: 100, note: "项目已一键标记为完成", changed_by: operatorName }),
+      });
+      const detail = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(detail?.detail || "批量更新失败");
+      const updated = detail as ApiProject;
+      setNodes(apiNodeToFlowNode(updated.nodes));
+      setEdges(apiEdgeToFlowEdge(updated.edges));
+      setSelectedId(updated.nodes[0]?.id ?? "");
+      void loadHistory();
+      showToast("所有节点已标记为已完成");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "批量更新失败");
     }
   };
   const openProjectEdit = () => {
@@ -1670,6 +1732,10 @@ function App() {
               <p>{currentProjectMeta.description}</p>
             </div>
             <div className="head-actions">
+              <button className="secondary-button" onClick={() => void markAllNodesComplete()} disabled={!nodes.length || counts.done === nodes.length}>
+                <CheckCheck size={15} />
+                一键完成
+              </button>
               <button className="secondary-button" onClick={openProjectEdit}>
                 <Settings2 size={15} />
                 编辑项目
@@ -1832,12 +1898,6 @@ function App() {
                 >
                   <Background color="#dfe5ee" gap={20} size={1} />
                   <Controls showInteractive={false} />
-                  <MiniMap
-                    nodeColor={(node) =>
-                      statusMeta[(node.data as StepData).status].color
-                    }
-                    maskColor="rgba(249,251,253,0.75)"
-                  />
                 </ReactFlow>
               </div>
               <aside className="detail-panel">
