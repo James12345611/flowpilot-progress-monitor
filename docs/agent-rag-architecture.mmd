@@ -1,0 +1,76 @@
+%%{init: {"theme": "base", "themeVariables": {"fontFamily": "Microsoft YaHei, Segoe UI, sans-serif", "primaryTextColor": "#172033", "lineColor": "#64748b", "clusterBkg": "#f8fafc", "clusterBorder": "#cbd5e1"}}}%%
+flowchart LR
+  subgraph USER["使用者"]
+    U["项目负责人"]
+  end
+
+  subgraph WEB["前端体验"]
+    FE["React 前端<br/>项目进度 · 知识库 · AI 审查"]
+    CONF["人工确认闸门<br/>接受 · 驳回 · 修改"]
+  end
+
+  subgraph API["FastAPI API"]
+    GATE["鉴权与业务 API"]
+    WRITE["现有节点 / 任务写入接口"]
+  end
+
+  subgraph AGENT["Agent 运行时"]
+    ORCH["Agent Orchestrator<br/>项目进度审查 Agent"]
+    TOOLS["只读业务工具<br/>项目快照 · 任务 · 历史 · 周报"]
+    MODEL["Responses API<br/>结构化输出：摘要 · 建议 · 风险 · 证据 · 置信度"]
+    RUNS[("AgentRun / AgentSuggestion")]
+  end
+
+  subgraph RAG["RAG 知识链路"]
+    INGEST["Knowledge Ingestion<br/>解析 · 清洗 · 分块 · 元数据"]
+    DOC[("KnowledgeDocument")]
+    CHUNK[("KnowledgeChunk")]
+    RETRIEVE["Retrieval Provider<br/>按项目 / 标签 / 时间过滤"]
+    OAI["可选：OpenAI File Search<br/>Vector Store"]
+    LOCAL["可选：本地向量检索<br/>Embedding + Vector DB"]
+  end
+
+  PDB[("项目业务数据<br/>Project / Node / Task / History")]
+
+  U --> FE
+  FE -->|发起审查 / 管理文档| GATE
+  GATE --> ORCH
+  GATE --> INGEST
+
+  ORCH --> TOOLS
+  TOOLS -->|只读查询| PDB
+  ORCH --> RETRIEVE
+  RETRIEVE --> OAI
+  RETRIEVE --> LOCAL
+  OAI -.->|检索证据| MODEL
+  LOCAL -.->|检索证据| MODEL
+  TOOLS -.->|项目上下文| MODEL
+  ORCH --> MODEL
+  MODEL --> RUNS
+  RUNS -->|返回建议与引用| FE
+  FE --> CONF
+  CONF -->|人工接受后| WRITE
+  WRITE -->|正式写入| PDB
+  CONF -->|驳回 / 修改后重审| ORCH
+
+  INGEST --> DOC
+  DOC --> CHUNK
+  CHUNK --> RETRIEVE
+
+  GUARD["安全边界：AI 建议不能直接修改正式状态<br/>只有人工确认后才允许调用写入接口"]
+  ORCH -.-> GUARD
+  GUARD -.->|禁止直写| WRITE
+
+  classDef frontend fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+  classDef api fill:#fef3c7,stroke:#d97706,color:#78350f
+  classDef agent fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+  classDef rag fill:#dcfce7,stroke:#16a34a,color:#14532d
+  classDef data fill:#f1f5f9,stroke:#64748b,color:#172033
+  classDef guard fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+
+  class FE,CONF frontend
+  class GATE,WRITE api
+  class ORCH,TOOLS,MODEL,RUNS agent
+  class INGEST,RETRIEVE,OAI,LOCAL rag
+  class DOC,CHUNK,PDB data
+  class GUARD guard
